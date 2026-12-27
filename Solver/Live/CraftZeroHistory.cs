@@ -1,6 +1,9 @@
 namespace CraftimizerCN.Solver.Live;
 
-public sealed record CraftZeroPoint(CraftZeroFrame Frame, CraftZeroAdvice? Advice = null);
+public sealed record CraftZeroPoint(CraftZeroFrame Frame, CraftZeroAdvice? Advice = null)
+{
+    public bool IsMpc => Advice?.Meta.DecisionSource == "mpc_handoff";
+}
 
 public sealed class CraftZeroHistory
 {

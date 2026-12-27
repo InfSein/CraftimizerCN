@@ -18,6 +18,7 @@ internal sealed class CraftZeroDebug : Window
     private static readonly Vector4 Win = new(.36f, .91f, .64f, 1);
     private static readonly Vector4 Miracle = new(.85f, .57f, 1, 1);
     private static readonly Vector4 Steady = new(.28f, .83f, .88f, 1);
+    private static readonly Vector4 Mpc = new(1, .47f, .36f, 1);
     private readonly CraftZeroHistory history = new();
     private ClassJob job;
     private uint recipe;
@@ -82,6 +83,11 @@ internal sealed class CraftZeroDebug : Window
         }
         var estimate = result.Heads is { } h ? $"{h.PSuccess:P1}" : "—";
         ImGui.TextUnformatted($"推荐 {ActionName(result.Action, job)}    预估胜率 {estimate}    模拟 {result.SimsExecuted} 次    {result.ElapsedMs:F1} ms");
+        if (point.IsMpc)
+        {
+            ImGui.SameLine();
+            ImGui.TextColored(Mpc, "MPC 接管");
+        }
         if (details) DrawDetails(result);
     }
 
@@ -89,7 +95,8 @@ internal sealed class CraftZeroDebug : Window
     {
         var points = history.Points;
         var scale = ImGuiHelpers.GlobalScale;
-        var size = new Vector2(ImGui.GetContentRegionAvail().X, 222 * scale);
+        var rowHeight = Math.Max(16 * scale, ImGui.GetTextLineHeight());
+        var size = new Vector2(ImGui.GetContentRegionAvail().X, 148 * scale + 5.5f * rowHeight);
         var origin = ImGui.GetCursorScreenPos();
         ImGui.InvisibleButton("##CraftZeroGraph", size);
         var draw = ImGui.GetWindowDrawList();
@@ -115,11 +122,14 @@ internal sealed class CraftZeroDebug : Window
             if (ImGui.IsItemClicked()) selected = index;
         }
         var cursor = left + index * stride;
-        draw.AddLine(new(cursor, y), new(cursor, bottom + 68 * scale), text);
-        draw.AddText(new(origin.X + 5 * scale, bottom + 6 * scale), text, "步数");
-        draw.AddText(new(origin.X + 5 * scale, bottom + 23 * scale), text, "球色");
-        draw.AddText(new(origin.X + 5 * scale, bottom + 40 * scale), ImGui.GetColorU32(Miracle), "奇迹");
-        draw.AddText(new(origin.X + 5 * scale, bottom + 56 * scale), ImGui.GetColorU32(Steady), "稳手");
+        float Row(int n) => bottom + n * rowHeight;
+        float LabelY(int n) => Row(n) - ImGui.GetTextLineHeight() / 2;
+        draw.AddLine(new(cursor, y), new(cursor, Row(5) + 4 * scale), text);
+        draw.AddText(new(origin.X + 5 * scale, LabelY(1)), text, "步数");
+        draw.AddText(new(origin.X + 5 * scale, LabelY(2)), text, "球色");
+        draw.AddText(new(origin.X + 5 * scale, LabelY(3)), ImGui.GetColorU32(Miracle), "奇迹");
+        draw.AddText(new(origin.X + 5 * scale, LabelY(4)), ImGui.GetColorU32(Steady), "稳手");
+        draw.AddText(new(origin.X + 5 * scale, LabelY(5)), ImGui.GetColorU32(Mpc), "MPC");
         var every = Math.Max(1, (int)MathF.Ceiling(27 * scale / stride));
         var radius = Math.Min(6 * scale, stride * .45f);
         for (var i = 0; i < points.Count; i++)
@@ -130,16 +140,17 @@ internal sealed class CraftZeroDebug : Window
             if (i % every == 0)
             {
                 var label = (s.StepCount + 1).ToString();
-                draw.AddText(new(x - ImGui.CalcTextSize(label).X / 2, bottom + 6 * scale), text, label);
+                draw.AddText(new(x - ImGui.CalcTextSize(label).X / 2, LabelY(1)), text, label);
             }
             var color = new Vector4(.35f, .35f, .35f, 0) + s.Condition.GetColor(.24f);
-            draw.AddCircleFilled(new(x, bottom + 31 * scale), radius, ImGui.GetColorU32(color));
-            if (p.Frame.MiracleSeconds > 0) Band(48, Miracle);
-            if (p.Frame.SteadyTurns > 0) Band(64, Steady);
+            draw.AddCircleFilled(new(x, Row(2)), radius, ImGui.GetColorU32(color));
+            if (p.Frame.MiracleSeconds > 0) Band(3, Miracle);
+            if (p.Frame.SteadyTurns > 0) Band(4, Steady);
+            if (p.IsMpc) Band(5, Mpc);
 
-            void Band(int offset, Vector4 c)
+            void Band(int row, Vector4 c)
             {
-                var cy = bottom + offset * scale;
+                var cy = Row(row);
                 var half = Math.Min(stride / 2, 14 * scale);
                 draw.AddRectFilled(new(x - half, cy - 4 * scale), new(x + half, cy + 4 * scale), ImGui.GetColorU32(c));
             }

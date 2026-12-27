@@ -141,6 +141,35 @@ public sealed partial class CraftZeroTests
     }
 
     [TestMethod]
+    public void History_MarksOnlyMpcDecisionsIncludingTurnsWithActiveBuffs()
+    {
+        var history = new CraftZeroHistory();
+        var frame = Board() with { MiracleSeconds = 32, SteadyTurns = 2 };
+        history.Record(frame);
+        Assert.IsFalse(history.Points[0].IsMpc);
+        var mpc = CraftZeroAdvice.Parse("""
+        {"action":1,"meta":{"decision_source":"mpc_handoff"},"heads":null,"candidates":[]}
+        """);
+        history.Complete(frame, mpc);
+        Assert.IsTrue(history.Points[0].IsMpc);
+
+        var next = frame with { State = frame.State with { ActionCount = 1 } };
+        history.Record(next);
+        history.Complete(next, mpc);
+        Assert.IsTrue(history.Points[1].IsMpc);
+        var retry = next with { Target = 1200 };
+        history.Record(retry);
+        history.Complete(next, mpc);
+        Assert.IsFalse(history.Points[1].IsMpc);
+        var finish = CraftZeroAdvice.Parse("""
+        {"action":0,"meta":{"decision_source":"finish"},"heads":null,"candidates":[]}
+        """);
+        history.Complete(retry, finish);
+        Assert.IsFalse(history.Points[1].IsMpc);
+        Assert.IsTrue(history.Points[0].IsMpc);
+    }
+
+    [TestMethod]
     public async Task LocalEngine_SolvesRealBoardWithDiagnostics()
     {
         if (Environment.GetEnvironmentVariable("CRAFTZERO_NATIVE_TEST") != "1")
