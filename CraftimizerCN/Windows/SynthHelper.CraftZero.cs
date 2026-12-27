@@ -40,8 +40,8 @@ public sealed unsafe partial class SynthHelper
     private byte steadyTurns;
     private DutySkills duty;
 
-    private ActionType? LiveAction => advice?.Action is int id ? CraftZeroFrame.ToAction(id) : null;
-    internal uint LiveDutyId => CraftZeroFrame.DutyId(advice?.Action);
+    private ActionType? LiveAction => advice?.Action is int id ? CraftimizerAdapter.ToAction(id) : null;
+    internal uint LiveDutyId => CraftimizerAdapter.DutyId(advice?.Action);
 
     private readonly record struct DutySkills(bool Miracle, bool MiracleReady, byte Maximum, byte Remaining)
     {
@@ -53,10 +53,10 @@ public sealed unsafe partial class SynthHelper
             for (ushort i = 0; i < 2; i++)
             {
                 var id = DutyActionManager.GetDutyActionId(i);
-                if (id == CraftZeroFrame.MiracleId)
+                if (id == CraftimizerAdapter.MiracleId)
                     result = result with { Miracle = true, MiracleReady = manager->ActionActive[i] &&
                         (manager->MaxCharges[i] == 0 || manager->CurCharges[i] > 0) };
-                else if (id == CraftZeroFrame.SteadyId)
+                else if (id == CraftimizerAdapter.SteadyId)
                     result = result with { Maximum = Math.Max(manager->MaxCharges[i], manager->CurCharges[i]),
                         Remaining = manager->ActionActive[i] ? manager->CurCharges[i] : (byte)0 };
             }
@@ -110,7 +110,7 @@ public sealed unsafe partial class SynthHelper
 
     private void ObserveAction(ActionType action)
     {
-        observed = CraftZeroFrame.ToId(action);
+        observed = CraftimizerAdapter.ToId(action);
         afterObserve = action == ActionType.Observe;
         if (!liveEnabled) return;
         ClearLive();
@@ -119,11 +119,11 @@ public sealed unsafe partial class SynthHelper
 
     internal bool ObserveDuty(uint actionId)
     {
-        if (!ShouldOpen || actionId is not (CraftZeroFrame.MiracleId or CraftZeroFrame.SteadyId)) return false;
-        miracleUsed |= actionId == CraftZeroFrame.MiracleId;
+        if (!ShouldOpen || actionId is not (CraftimizerAdapter.MiracleId or CraftimizerAdapter.SteadyId)) return false;
+        miracleUsed |= actionId == CraftimizerAdapter.MiracleId;
         if (!liveEnabled) return false;
-        observed = actionId == CraftZeroFrame.MiracleId ? CraftZeroFrame.Miracle : CraftZeroFrame.Steady;
-        if (observed == CraftZeroFrame.Steady)
+        observed = actionId == CraftimizerAdapter.MiracleId ? CraftimizerAdapter.Miracle : CraftimizerAdapter.Steady;
+        if (observed == CraftimizerAdapter.Steady)
         {
             afterObserve = false;
             CurrentActionStates = CurrentActionStates with { Combo = ActionProc.None };
@@ -179,7 +179,7 @@ public sealed unsafe partial class SynthHelper
             if (state.StepCount == 0 && CurrentActionCount == 0) startingQuality = state.Quality;
             var specialist = state.Input.Stats.IsSpecialist && (!cfg.CheckDelineations || Gearsets.HasDelineations());
             thresholds ??= new SynthesisValues(Addon).ReadLiveThresholds();
-            var target = CraftZeroFrame.TargetQuality(tier, thresholds, data.RecipeInfo);
+            var target = CraftimizerAdapter.TargetQuality(tier, thresholds, data.RecipeInfo);
             var snapshot = new CraftZeroFrame(craftId, data.RecipeId, data.Table.RowId, state, startingQuality,
                 target, cosmic || steadyMaximum > 0 || duty.Miracle, specialist, observed, afterObserve,
                 cfg.CraftZeroSteady ? steadyMaximum : (byte)0, cfg.CraftZeroSteady ? duty.Remaining : (byte)0,
@@ -257,8 +257,8 @@ public sealed unsafe partial class SynthHelper
 
         if (advice is { Action: int id } result)
         {
-            var icon = CraftZeroFrame.ToAction(id)?.GetIcon(data.ClassJob) ??
-                Service.IconManager.GetIconCached(LuminaSheets.ActionSheet.GetRow(CraftZeroFrame.DutyId(id)).Icon);
+            var icon = CraftimizerAdapter.ToAction(id)?.GetIcon(data.ClassJob) ??
+                Service.IconManager.GetIconCached(LuminaSheets.ActionSheet.GetRow(CraftimizerAdapter.DutyId(id)).Icon);
             var clicked = ImGui.ImageButton(icon.Handle, new(ImGui.GetFrameHeight() * 2), default, System.Numerics.Vector2.One,
                 0, default, System.Numerics.Vector4.One);
             ImGui.SameLine();

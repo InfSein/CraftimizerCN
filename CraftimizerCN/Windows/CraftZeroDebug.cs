@@ -45,9 +45,9 @@ internal sealed class CraftZeroDebug : Window
 
     public static string ActionName(int? id, ClassJob job) => id switch
     {
-        CraftZeroFrame.Steady => "宇宙稳手",
-        CraftZeroFrame.Miracle => "奇迹之材",
-        int value => CraftZeroFrame.ToAction(value)?.GetName(job) ?? "未知技能",
+        CraftimizerAdapter.Steady => "宇宙稳手",
+        CraftimizerAdapter.Miracle => "奇迹之材",
+        int value => CraftimizerAdapter.ToAction(value)?.GetName(job) ?? "未知技能",
         _ => "—"
     };
 

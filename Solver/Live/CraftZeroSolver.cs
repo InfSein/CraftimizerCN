@@ -29,7 +29,7 @@ public sealed class CraftZeroSolver(string? pluginDirectory = null) : IDisposabl
             }
 
             token.ThrowIfCancellationRequested();
-            var result = engine!.AdviseJson(frame.Request());
+            var result = engine!.AdviseJson(CraftimizerAdapter.CreateRequest(frame));
             token.ThrowIfCancellationRequested();
             return CraftZeroAdvice.Parse(result);
         }, CancellationToken.None, TaskContinuationOptions.None, TaskScheduler.Default).Unwrap();

@@ -23,20 +23,20 @@ public sealed class CraftZeroTests
     {
         for (var i = 0; i < 38; i++)
         {
-            if (i is 35 or 37) Assert.IsNull(CraftZeroFrame.ToAction(i));
-            else Assert.AreEqual(i, CraftZeroFrame.ToId(CraftZeroFrame.ToAction(i)!.Value));
+            if (i is 35 or 37) Assert.IsNull(CraftimizerAdapter.ToAction(i));
+            else Assert.AreEqual(i, CraftimizerAdapter.ToId(CraftimizerAdapter.ToAction(i)!.Value));
         }
-        Assert.AreEqual(46843u, CraftZeroFrame.DutyId(35));
-        Assert.AreEqual(41269u, CraftZeroFrame.DutyId(37));
-        Assert.IsNull(CraftZeroFrame.ToId(ActionType.DutyAction2));
-        Assert.IsNull(CraftZeroFrame.ToAction(-1));
+        Assert.AreEqual(46843u, CraftimizerAdapter.DutyId(35));
+        Assert.AreEqual(41269u, CraftimizerAdapter.DutyId(37));
+        Assert.IsNull(CraftimizerAdapter.ToId(ActionType.DutyAction2));
+        Assert.IsNull(CraftimizerAdapter.ToAction(-1));
     }
 
     [TestMethod]
     public void Request_ActiveMiracleAndSteadySurviveDisabledRecommendations()
     {
         var f = Board() with { MiracleSeconds = 47, MiracleAvailable = true, SteadyTurns = 2, Cosmic = true };
-        using var doc = JsonDocument.Parse(f.Request());
+        using var doc = JsonDocument.Parse(CraftimizerAdapter.CreateRequest(f));
         var state = doc.RootElement.GetProperty("state");
         Assert.IsTrue(doc.RootElement.GetProperty("recipe").GetProperty("is_cosmic").GetBoolean());
         Assert.AreEqual(45, state.GetProperty("material_miracle_remaining_seconds").GetInt32());
@@ -52,7 +52,7 @@ public sealed class CraftZeroTests
         var state = f.State with { StepCount = 0, Condition = Condition.GoodOmen, ActionStates = new() { Combo = ActionProc.AdvancedTouch } };
         f = f with { State = state, InitialCharges = 3, Charges = 1, AfterObserve = true, Observed = 37,
             StartingQuality = 240, Target = 3000, MiracleAvailable = true };
-        using var doc = JsonDocument.Parse(f.Request());
+        using var doc = JsonDocument.Parse(CraftimizerAdapter.CreateRequest(f));
         var root = doc.RootElement;
         Assert.AreEqual(3, root.GetProperty("recipe").GetProperty("stellar_steady_hand_charges").GetInt32());
         Assert.AreEqual(1, root.GetProperty("state").GetProperty("stellar_steady_hand_charges").GetInt32());
@@ -70,11 +70,11 @@ public sealed class CraftZeroTests
     {
         var recipe = Board().State.Input.Recipe with { CollectableTargetQuality = 3100 };
         int?[] tiers = [null, 209, 490];
-        Assert.AreEqual(3100, CraftZeroFrame.TargetQuality(-1, tiers, recipe));
-        Assert.IsNull(CraftZeroFrame.TargetQuality(0, tiers, recipe));
-        Assert.AreEqual(3100, CraftZeroFrame.TargetQuality(1, tiers, recipe));
-        Assert.AreEqual(2090, CraftZeroFrame.TargetQuality(2, tiers, recipe));
-        Assert.AreEqual(4000, CraftZeroFrame.TargetQuality(3, tiers, recipe));
+        Assert.AreEqual(3100, CraftimizerAdapter.TargetQuality(-1, tiers, recipe));
+        Assert.IsNull(CraftimizerAdapter.TargetQuality(0, tiers, recipe));
+        Assert.AreEqual(3100, CraftimizerAdapter.TargetQuality(1, tiers, recipe));
+        Assert.AreEqual(2090, CraftimizerAdapter.TargetQuality(2, tiers, recipe));
+        Assert.AreEqual(4000, CraftimizerAdapter.TargetQuality(3, tiers, recipe));
     }
 
     [TestMethod]
