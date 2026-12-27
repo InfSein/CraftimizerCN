@@ -1,0 +1,3 @@
+[submodule "CraftZero"]
+	path = CraftZero
+	url = https://github.com/Loskh/CraftZero.git

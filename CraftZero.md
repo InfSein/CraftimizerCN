@@ -19,17 +19,20 @@
 
 ## 本地构建
 
-使用 .NET 10、Dalamud API 15 以及 [CraftZero](https://github.com/Loskh/CraftZero) ABI v1（本次使用 `feat/native-inference` 的 `e9d3174`）。在 Windows x64 的仓库根目录执行，按本机实际位置修改路径。
+使用 .NET 10、Dalamud API 15 和 Rust。仓库根目录的 `CraftZero` 子模块固定了兼容 ABI v1 的[原生推理源码](https://github.com/Loskh/CraftZero)。在 Windows x64 的仓库根目录执行以下命令。切换插件分支或拉取更新后，重新运行第一条命令即可同步到该版本指定的源码。
 
 ```powershell
-$cz = (Resolve-Path ..\CraftZero-Native).Path
+git submodule update --init --recursive -- CraftZero
+$cz = (Resolve-Path .\CraftZero).Path
 cargo build --release --locked -p craftzero-inference --manifest-path "$cz\inference\Cargo.toml"
 dotnet build CraftimizerCN/CraftimizerCN.csproj -c Release -p:Platform=x64 `
   -p:CraftZeroNative="$cz\inference\target\release\craftzero_inference.dll" `
   -p:CraftZeroWeights="D:\Models\exit44_soup.safetensors"
 ```
 
-在 `CraftimizerCN/bin/x64/Release/CraftimizerCN/latest.zip` 中核对 DLL 和权重。解压到单独目录，将里面的 CraftimizerCN.dll 加入 Dalamud 开发插件，避免同时启用原版。普通构建可省略两个属性，再手动放置 DLL 和可选的离线权重。替换 DLL 之后重启游戏。
+子模块不含模型权重。若要打包离线权重，请将 `CraftZeroWeights` 改为本机文件路径。使用在线下载时可省略该参数，并去掉上一行末尾的反引号。
+
+在 `CraftimizerCN/bin/x64/Release/CraftimizerCN/latest.zip` 中核对插件和原生 DLL。解压到单独目录，将里面的 CraftimizerCN.dll 加入 Dalamud 开发插件，避免同时启用原版。普通构建可省略两个属性，再手动放置 DLL 和可选的离线权重。替换 DLL 之后重启游戏。
 
 权重来自 [Loskh/CraftZero](https://huggingface.co/Loskh/CraftZero)，本地推理不上传盘面。启用后匿名检查 Hugging Face 的签名清单，下载失败或校验失败时使用 hf-mirror.com。已验证的权重缓存于 `%LOCALAPPDATA%\CraftZero\models`，自动更新成功后 12 小时内复用，手动检查与下载不受此限制。离线时保留现有引擎或随包权重。新模型在下一次制作时切换。未提供任何本地权重时需要首次联网。
 
