@@ -154,6 +154,7 @@ public sealed class Settings : Window, IDisposable
             SolverAlgorithm.StepwiseForked => "逐步(分支)／Stepwise Forked",
             SolverAlgorithm.StepwiseGenetic => "逐步(遗传)／Stepwise Genetic",
             SolverAlgorithm.NextActionForked => "下一步／Next Action",
+            SolverAlgorithm.CraftZero => "CraftZero",
             SolverAlgorithm.Raphael => "最优／Optimal",
             _ => "Unknown",
         };
@@ -170,6 +171,7 @@ public sealed class Settings : Window, IDisposable
                                                 "系统会并行评估所有可能的下一步技能，并选择能够使当前制作状态达到最佳结果的那个。" +
                                                 "相比其他求解，它在每一步决策上的准确性更高，运行速度也更快，尤其是在制作进行到中后期时优势更加明显。" +
                                                 "非常适合作为“制作助手”的决策算法。",
+            SolverAlgorithm.CraftZero => "使用本机模型推荐下一步，后台检查签名模型更新。制作数据保留在本机。",
             SolverAlgorithm.Raphael => "每次都能找到最佳解。此求解器与其他求解器的选项差异很大，因为它使用完全不同的算法设计。",
             _ => "Unknown"
         };
@@ -506,7 +508,7 @@ public sealed class Settings : Window, IDisposable
             Config.Save();
     }
 
-    private static void DrawSolverConfig(ref SolverConfig configRef, SolverConfig defaultConfig, bool disableOptimal, out bool isDirty)
+    private static void DrawSolverConfig(ref SolverConfig configRef, SolverConfig defaultConfig, bool isSynthHelper, out bool isDirty)
     {
         isDirty = false;
 
@@ -517,22 +519,30 @@ public sealed class Settings : Window, IDisposable
             if (ImGui.Button("恢复初始设置", OptionButtonSize))
             {
                 config = defaultConfig;
+                if (isSynthHelper) Config.CraftZeroSimulations = Configuration.DefaultCraftZeroSimulations;
                 isDirty = true;
             }
 
             DrawOption(
                 "算法",
-                "决定在求解宏时要采用的算法。" +
-                "这些算法各有优劣。" +
-                "对于生成完整宏而言，“最优”和“逐步(遗传)”算法能提供最好的结果，尤其是在处理高难度制作时。" +
-                "而对于制作助手的下一步建议而言，使用“下一步”算法则是最为精准灵活的。",
+                isSynthHelper
+                    ? "选择制作助手的求解算法。CraftZero 使用本地模型，根据实际盘面逐步推荐技能。"
+                    : "选择生成宏的求解算法。高难度配方可优先尝试“最优”或“逐步(遗传)”。",
                 GetAlgorithmName,
                 GetAlgorithmTooltip,
                 config.Algorithm,
                 v => config = config with { Algorithm = v },
                 ref isDirty,
-                disableOptimal ? [SolverAlgorithm.Raphael] : []
+                isSynthHelper ? [SolverAlgorithm.Raphael] : [SolverAlgorithm.CraftZero]
             );
+
+            if (isSynthHelper && config.Algorithm == SolverAlgorithm.CraftZero)
+            {
+                DrawOption("每步模拟次数", "次数越多，求解通常越慢。", Config.CraftZeroSimulations, 1, 2048,
+                    value => Config.CraftZeroSimulations = value, ref isDirty);
+                configRef = config;
+                return;
+            }
 
             if (config.Algorithm is SolverAlgorithm.OneshotForked or SolverAlgorithm.StepwiseForked or SolverAlgorithm.StepwiseGenetic or SolverAlgorithm.NextActionForked or SolverAlgorithm.Raphael)
                 DrawOption(
@@ -1024,16 +1034,6 @@ public sealed class Settings : Window, IDisposable
         );
 
         DrawOption(
-            "仅模拟第一步",
-            "默认情况下仅模拟第一步。" +
-            "你仍然可以将鼠标悬停在其他步骤上查看结果，" +
-            "但可靠性试验（在悬停宏统计信息时显示）将被隐藏。",
-            Config.SynthHelperDisplayOnlyFirstStep,
-            v => Config.SynthHelperDisplayOnlyFirstStep = v,
-            ref isDirty
-        );
-
-        DrawOption(
             "绘制技能提示",
             "在你的热键栏上绘制技能提示，就像PvE打连击一样。" +
             "制作助手分析出的下一步最优技能会被高亮显示。" +
@@ -1043,43 +1043,46 @@ public sealed class Settings : Window, IDisposable
             ref isDirty
         );
 
-        DrawOption(
-            "求解器步骤数",
-            "在游戏内制作时，求解器要考虑的最少未来步骤数。" +
-            "如果不会对你造成额外成本，求解器仍可能给出超过此数量的步骤。" +
-            "(“下一步”算法始终只计算当前最优的下一步操作，并同时展示其后续的规划路线，" +
-            "因此该选项主要用于控制显示多少个后续步骤。)",
-            Config.SynthHelperStepCount,
-            1,
-            100,
-            v => Config.SynthHelperStepCount = v,
-            ref isDirty
-        );
+        if (Config.SynthHelperSolverConfig.Algorithm != SolverAlgorithm.CraftZero)
+        {
+            DrawOption(
+                "仅模拟第一步",
+                "默认情况下仅模拟第一步。" +
+                "你仍然可以将鼠标悬停在其他步骤上查看结果，" +
+                "但可靠性试验（在悬停宏统计信息时显示）将被隐藏。",
+                Config.SynthHelperDisplayOnlyFirstStep,
+                v => Config.SynthHelperDisplayOnlyFirstStep = v,
+                ref isDirty
+            );
 
-        DrawOption(
-            "最大显示步骤数",
-            "设置一个阈值，让制作助手不要显示再往后的步骤，" +
-            "以减少界面杂乱。",
-            Config.SynthHelperMaxDisplayCount,
-            Config.SynthHelperStepCount,
-            100,
-            v => Config.SynthHelperMaxDisplayCount = v,
-            ref isDirty
-        );
+            DrawOption(
+                "求解器步骤数",
+                "在游戏内制作时，求解器要考虑的最少未来步骤数。" +
+                "如果不会对你造成额外成本，求解器仍可能给出超过此数量的步骤。" +
+                "(“下一步”算法始终只计算当前最优的下一步操作，并同时展示其后续的规划路线，" +
+                "因此该选项主要用于控制显示多少个后续步骤。)",
+                Config.SynthHelperStepCount,
+                1,
+                100,
+                v => Config.SynthHelperStepCount = v,
+                ref isDirty
+            );
+
+            DrawOption(
+                "最大显示步骤数",
+                "设置一个阈值，让制作助手不要显示再往后的步骤，" +
+                "以减少界面杂乱。",
+                Config.SynthHelperMaxDisplayCount,
+                Config.SynthHelperStepCount,
+                100,
+                v => Config.SynthHelperMaxDisplayCount = v,
+                ref isDirty
+            );
+        }
 
         ImGuiHelpers.ScaledDummy(5);
         ImGui.Separator();
         ImGuiHelpers.ScaledDummy(5);
-
-        DrawOption("使用 CraftZero 本地求解", "仅影响制作助手的下一步推荐。启用后会检查签名模型更新，制作数据保留在本机。",
-            Config.UseCraftZero, value => Config.UseCraftZero = value, ref isDirty);
-        if (Config.UseCraftZero)
-        {
-            DrawOption("每步模拟次数", "次数越多，求解通常越慢。", Config.CraftZeroSimulations, 1, 2048,
-                value => Config.CraftZeroSimulations = value, ref isDirty);
-            if (isDirty) Config.Save();
-            return;
-        }
 
         var solverConfig = Config.SynthHelperSolverConfig;
         DrawSolverConfig(ref solverConfig, SolverConfig.SynthHelperDefault, true, out var isSolverDirty);

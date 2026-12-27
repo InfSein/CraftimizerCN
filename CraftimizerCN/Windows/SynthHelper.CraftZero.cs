@@ -209,24 +209,14 @@ public sealed unsafe partial class SynthHelper
         else error = done.Exception?.GetBaseException().Message ?? "求解已取消";
     }
 
-    private void DrawBackend()
+    private CraftZeroAdvice? DrawLive()
     {
-        var enabled = liveEnabled;
-        if (ImGui.Checkbox("CraftZero 本地求解", ref enabled))
-        {
-            Service.Configuration.UseCraftZero = enabled;
-            Service.Configuration.Save();
-        }
-        if (ImGui.IsItemHovered()) ImGuiUtils.Tooltip("仅推荐下一步，后台检查模型更新。不会上传制作数据。");
-        if (!liveEnabled) return;
+        ImGui.TextUnformatted("CraftZero");
         ImGui.SameLine();
         if (ImGui.SmallButton("调试曲线")) debug.Toggle();
         ImGui.SameLine();
         if (ImGui.SmallButton("重新求解")) ClearLive();
-    }
 
-    private CraftZeroAdvice? DrawLive()
-    {
         var cfg = Service.Configuration;
         var data = RecipeData!;
         var miracle = cfg.CraftZeroMiracle;
@@ -250,22 +240,18 @@ public sealed unsafe partial class SynthHelper
         }
         if (data.IsCollectable || thresholds != null)
         {
-            var targets = thresholds;
-            string Label(int i) => i switch
+            var right = ImGui.GetCursorScreenPos().X + ImGui.GetContentRegionAvail().X;
+            ImGui.TextUnformatted("收藏品目标");
+            for (var i = -1; i <= (thresholds?.Count ?? 0); i++)
             {
-                -1 => "自动", 0 => "满品质", _ => $"第 {i} 档 · {targets![i - 1]}"
-            };
-            ImGui.SetNextItemWidth(ImGui.GetContentRegionAvail().X * .58f);
-            using var combo = ImRaii.Combo("收藏品目标", Label(tier));
-            if (combo)
-            {
-                for (var i = -1; i <= (targets?.Count ?? 0); i++)
-                {
-                    if (i > 0 && targets![i - 1] is not > 0) continue;
-                    if (!ImGui.Selectable(Label(i), tier == i)) continue;
-                    tier = i;
-                    ClearLive();
-                }
+                if (i > 0 && thresholds![i - 1] is not > 0) continue;
+                var label = i switch { -1 => "自动", 0 => "满品质", _ => $"{thresholds![i - 1]}##tier{i}" };
+                var width = ImGui.GetFrameHeight() + ImGui.GetStyle().ItemInnerSpacing.X + ImGui.CalcTextSize(label, true).X;
+                if (ImGui.GetItemRectMax().X + ImGui.GetStyle().ItemSpacing.X + width <= right)
+                    ImGui.SameLine();
+                if (!ImGui.RadioButton(label, tier == i)) continue;
+                tier = i;
+                ClearLive();
             }
         }
 

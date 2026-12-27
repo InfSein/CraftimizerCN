@@ -129,8 +129,9 @@ public sealed unsafe partial class SynthHelper : Window, IDisposable
     {
         base.Update();
 
-        var switched = liveEnabled != Service.Configuration.UseCraftZero;
-        liveEnabled = Service.Configuration.UseCraftZero;
+        var wasLive = liveEnabled;
+        liveEnabled = Service.Configuration.SynthHelperSolverConfig.Algorithm == Solver.SolverAlgorithm.CraftZero;
+        var switched = liveEnabled != wasLive;
         ShouldOpen = CalculateShouldOpen();
         if (switched || !ShouldCalculate)
             ClearLive();
@@ -304,7 +305,6 @@ public sealed unsafe partial class SynthHelper : Window, IDisposable
 
         IsCollapsed = false;
 
-        DrawBackend();
         if (liveEnabled)
         {
             var clicked = DrawLive();
@@ -682,17 +682,17 @@ public sealed unsafe partial class SynthHelper : Window, IDisposable
         }
 
         var state = CurrentState;
-        SolverTask = new(token => CalculateBestMacroTask(state, token, Gearsets.HasDelineations()));
+        var config = Service.Configuration.SynthHelperSolverConfig;
+        if (config.Algorithm == Solver.SolverAlgorithm.CraftZero) return;
+        if (Service.Configuration.CheckDelineations && !Gearsets.HasDelineations())
+            config = config.FilterSpecialistActions();
+
+        SolverTask = new(token => CalculateBestMacroTask(state, config, token));
         SolverTask.Start();
     }
 
-    private int CalculateBestMacroTask(SimulationState state, CancellationToken token, bool hasDelineations)
+    private int CalculateBestMacroTask(SimulationState state, Solver.SolverConfig config, CancellationToken token)
     {
-        var config = Service.Configuration.SynthHelperSolverConfig;
-        var canUseDelineations = !Service.Configuration.CheckDelineations || hasDelineations;
-        if (!canUseDelineations)
-            config = config.FilterSpecialistActions();
-
         token.ThrowIfCancellationRequested();
 
         var solver = new Solver.Solver(config, state) { Token = token };

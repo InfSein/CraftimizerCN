@@ -14,6 +14,7 @@ public enum SolverAlgorithm
     StepwiseGenetic,
     Raphael,
     NextActionForked,
+    CraftZero, // Live synthesis only. Keep existing serialized values stable.
 }
 
 [StructLayout(LayoutKind.Auto)]

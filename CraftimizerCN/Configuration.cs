@@ -191,10 +191,13 @@ public partial class Configuration
     public SolverConfig EditorSolverConfig { get; set; } = SolverConfig.EditorDefault;
     public SolverConfig SynthHelperSolverConfig { get; set; } = SolverConfig.SynthHelperDefault;
 
-    public bool UseCraftZero { get; set; }
+    [JsonPropertyName("UseCraftZero")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool LegacyUseCraftZero { get; set; }
+    public const int DefaultCraftZeroSimulations = 512;
     public bool CraftZeroMiracle { get; set; } = true;
     public bool CraftZeroSteady { get; set; } = true;
-    public int CraftZeroSimulations { get; set; } = 512;
+    public int CraftZeroSimulations { get; set; } = DefaultCraftZeroSimulations;
 
     public bool EnableSynthHelper { get; set; } = true;
     public bool DisableSynthHelperOnMacro { get; set; } = true;
@@ -274,7 +277,13 @@ public partial class Configuration
             using var stream = f.OpenRead();
 
             // System.InvalidOperationException: Setting init-only properties is not supported in source generation mode.
-            return JsonSerializer.Deserialize<Configuration>(stream, JsonContext.DeserializeOptions) ?? new();
+            var config = JsonSerializer.Deserialize<Configuration>(stream, JsonContext.DeserializeOptions) ?? new();
+            if (config.LegacyUseCraftZero)
+            {
+                config.SynthHelperSolverConfig = config.SynthHelperSolverConfig with { Algorithm = SolverAlgorithm.CraftZero };
+                config.LegacyUseCraftZero = false;
+            }
+            return config;
         }
         return new();
     }
