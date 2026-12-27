@@ -33,6 +33,45 @@ public sealed partial class CraftZeroTests
     }
 
     [TestMethod]
+    public void Mission_MiracleRemainsVisibleWithoutAnAvailableSlot()
+    {
+        // WKSMissionUnit 872 -> recipe 37394, task 1038. Two uses across the mission.
+        var mission = new CraftZeroDuty().WithMissionAction(41269);
+        Assert.IsTrue(mission.Miracle);
+        Assert.IsFalse(mission.Steady);
+        Assert.IsNull(mission.ReadySlot(41269));
+        var live = mission.WithSlot(1, 41269, true, 2, 1);
+        Assert.AreEqual((ushort)1, live.ReadySlot(41269));
+        Assert.IsNull(live.ReadySlot(46843));
+
+        var frame = Board() with { RecipeId = 37394, Cosmic = true, MiracleAvailable = live.MiracleSlot.HasValue };
+        using var doc = JsonDocument.Parse(CraftimizerAdapter.CreateRequest(frame));
+        Assert.IsTrue(doc.RootElement.GetProperty("state").GetProperty("material_miracle_available").GetBoolean());
+        var spent = mission.WithSlot(1, 41269, true, 2, 0);
+        Assert.IsTrue(spent.Miracle);
+        Assert.IsNull(spent.ReadySlot(41269));
+        Assert.IsNull(mission.WithSlot(1, 41269, false, 2, 1).ReadySlot(41269));
+        Assert.AreEqual((ushort)0, mission.WithSlot(0, 41269, true, 0, 0).ReadySlot(41269));
+    }
+
+    [TestMethod]
+    public void Mission_SteadyUsesLiveChargesAndIgnoresUnrelatedSkills()
+    {
+        var none = new CraftZeroDuty().WithMissionAction(0).WithSlot(0, 41307, true, 3, 3);
+        Assert.IsFalse(none.Miracle);
+        Assert.IsFalse(none.Steady);
+        var mission = none.WithMissionAction(46843);
+        Assert.IsTrue(mission.Steady);
+        Assert.IsFalse(mission.Miracle);
+        Assert.IsNull(mission.ReadySlot(46843));
+        var live = mission.WithSlot(0, 46843, true, 3, 2);
+        Assert.AreEqual((ushort)0, live.ReadySlot(46843));
+        Assert.AreEqual((byte)3, live.Maximum);
+        Assert.AreEqual((byte)2, live.Remaining);
+        Assert.IsNull(mission.WithSlot(0, 46843, true, 3, 0).ReadySlot(46843));
+    }
+
+    [TestMethod]
     public void Request_ActiveMiracleAndSteadySurviveDisabledRecommendations()
     {
         var f = Board() with { MiracleSeconds = 47, MiracleAvailable = true, SteadyTurns = 2, Cosmic = true };

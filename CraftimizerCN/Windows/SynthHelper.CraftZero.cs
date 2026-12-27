@@ -39,30 +39,44 @@ public sealed unsafe partial class SynthHelper
     private long nextRead;
     private float miracleSeconds;
     private byte steadyTurns;
-    private DutySkills duty;
+    private bool missionChecked;
+    private CraftZeroDuty missionSkills;
+    private CraftZeroDuty duty;
 
     private ActionType? LiveAction => advice?.Action is int id ? CraftimizerAdapter.ToAction(id) : null;
     internal uint LiveDutyId => CraftimizerAdapter.DutyId(advice?.Action);
 
-    private readonly record struct DutySkills(bool Miracle, bool MiracleReady, byte Maximum, byte Remaining)
+    private CraftZeroDuty ReadDuty()
     {
-        public static DutySkills Read()
+        if (!missionChecked)
         {
-            var manager = DutyActionManager.GetInstanceIfReady();
-            if (manager == null || !manager->ActionsPresent) return default;
-            var result = new DutySkills();
-            for (ushort i = 0; i < 2; i++)
-            {
-                var id = DutyActionManager.GetDutyActionId(i);
-                if (id == CraftimizerAdapter.MiracleId)
-                    result = result with { Miracle = true, MiracleReady = manager->ActionActive[i] &&
-                        (manager->MaxCharges[i] == 0 || manager->CurCharges[i] > 0) };
-                else if (id == CraftimizerAdapter.SteadyId)
-                    result = result with { Maximum = Math.Max(manager->MaxCharges[i], manager->CurCharges[i]),
-                        Remaining = manager->ActionActive[i] ? manager->CurCharges[i] : (byte)0 };
-            }
-            return result;
+            CheckCosmicMission();
+            missionChecked = true;
         }
+        var result = missionSkills;
+        var manager = DutyActionManager.GetInstanceIfReady();
+        for (ushort i = 0; i < 2; i++)
+        {
+            // The slot lookup can work before the hotbar reports ActionsPresent.
+            var id = DutyActionManager.GetDutyActionId(i);
+            var active = manager != null && manager->ActionsPresent && manager->ActionActive[i];
+            if (id == 0 && manager != null)
+            {
+                var raw = manager->ActionId[i];
+                if (active || (missionSkills.Miracle && raw == CraftimizerAdapter.MiracleId) ||
+                    (missionSkills.Steady && raw == CraftimizerAdapter.SteadyId))
+                    id = raw;
+            }
+            if (id is not (CraftimizerAdapter.MiracleId or CraftimizerAdapter.SteadyId)) continue;
+            if (!active)
+            {
+                var actions = ActionManager.Instance();
+                active = actions != null && actions->GetActionStatus(FFXIVClientStructs.FFXIV.Client.Game.ActionType.Action, id) == 0;
+            }
+            result = result.WithSlot(i, id, active, manager == null ? (byte)0 : manager->MaxCharges[i],
+                manager == null ? (byte)0 : manager->CurCharges[i]);
+        }
+        return result;
     }
 
     private void BeginLive()
@@ -76,7 +90,8 @@ public sealed unsafe partial class SynthHelper
         thresholds = RecipeData!.CollectableThresholds;
         steadyMaximum = steadyTurns = 0;
         miracleSeconds = 0;
-        duty = default;
+        missionChecked = false;
+        missionSkills = duty = default;
         readAfter = 0;
         cosmic = RecipeData!.Recipe.CollectableMetadataKey == 7 || RecipeData.AdjustedJobLevel != null;
         if (liveEnabled)
@@ -90,12 +105,30 @@ public sealed unsafe partial class SynthHelper
     private void CheckCosmicMission()
     {
         var wks = WKSManager.Instance();
-        if (wks != null && wks->IsLoaded && wks->State.CurrentMission.MissionUnitRowId != 0 &&
-            Service.DataManager.GetExcelSheet<WKSMissionUnit>().TryGetRow(wks->State.CurrentMission.MissionUnitRowId, out var mission) &&
-            mission.WKSMissionRecipe.ValueNullable is { } recipes)
+        var current = wks != null && wks->IsLoaded ? wks->State.CurrentMission.MissionUnitRowId : 0;
+        if (!cosmic && current == 0) return;
+        var missions = Service.DataManager.GetExcelSheet<WKSMissionUnit>();
+        if (current != 0 && missions.TryGetRow((uint)current, out var active) && Match(active)) return;
+
+        // At craft start the mission manager can lag behind the recipe notebook.
+        if (cosmic)
+            foreach (var mission in missions)
+                if (Match(mission)) return;
+
+        bool Match(WKSMissionUnit mission)
         {
+            if (mission.WKSMissionRecipe.RowId == 0 || mission.WKSMissionRecipe.ValueNullable is not { } recipes)
+                return false;
             foreach (var recipe in recipes.Recipe)
-                if (recipe.RowId == RecipeData!.RecipeId) cosmic = true;
+            {
+                if (recipe.RowId != RecipeData!.RecipeId) continue;
+                cosmic = true;
+                foreach (var entry in mission.MissionToDo)
+                    if (entry.RowId != 0 && entry.ValueNullable is { } task)
+                        missionSkills = missionSkills.WithMissionAction(task.TemporaryAction.RowId);
+                return true;
+            }
+            return false;
         }
     }
 
@@ -137,14 +170,14 @@ public sealed unsafe partial class SynthHelper
 
     private bool ExecuteDuty()
     {
-        for (ushort i = 0; i < 2; i++)
+        if (ReadDuty().ReadySlot(LiveDutyId) is not { } slot)
         {
-            if (DutyActionManager.GetDutyActionId(i) != LiveDutyId) continue;
-            var skill = LuminaSheets.GeneralActionSheet.GetRow((uint)(26 + i));
-            Chat.SendMessage($"/ac \"{skill.Name}\"");
-            return true;
+            ClearLive();
+            return false;
         }
-        return false;
+        var skill = LuminaSheets.GeneralActionSheet.GetRow((uint)(26 + slot));
+        Chat.SendMessage($"/ac \"{skill.Name}\"");
+        return true;
     }
 
     private void UpdateLive()
@@ -166,8 +199,7 @@ public sealed unsafe partial class SynthHelper
             }
             var data = RecipeData!;
             var cfg = Service.Configuration;
-            if (!cosmic && frame == null) CheckCosmicMission();
-            duty = DutySkills.Read();
+            duty = ReadDuty();
             steadyMaximum = Math.Max(steadyMaximum, duty.Maximum);
             miracleSeconds = 0;
             steadyTurns = 0;
@@ -182,9 +214,9 @@ public sealed unsafe partial class SynthHelper
             thresholds ??= new SynthesisValues(Addon).ReadLiveThresholds();
             var target = CraftimizerAdapter.TargetQuality(tier, thresholds, data.RecipeInfo);
             var snapshot = new CraftZeroFrame(craftId, data.RecipeId, data.Table.RowId, state, startingQuality,
-                target, cosmic || steadyMaximum > 0 || duty.Miracle, specialist, observed, afterObserve,
+                target, cosmic || steadyMaximum > 0 || duty.Steady || duty.Miracle, specialist, observed, afterObserve,
                 cfg.CraftZeroSteady ? steadyMaximum : (byte)0, cfg.CraftZeroSteady ? duty.Remaining : (byte)0,
-                steadyTurns, cfg.CraftZeroMiracle && duty.MiracleReady && !miracleUsed, miracleSeconds, cfg.CraftZeroSimulations);
+                steadyTurns, cfg.CraftZeroMiracle && duty.MiracleSlot.HasValue && !miracleUsed, miracleSeconds, cfg.CraftZeroSimulations);
 
             // Never chase the countdown every frame. Re-evaluate at expiry or on the next change.
             if (frame == null || (frame.MiracleSeconds > 0) != (miracleSeconds > 0) ||
@@ -225,10 +257,10 @@ public sealed unsafe partial class SynthHelper
         if (duty.Miracle || miracleUsed)
         {
             var status = miracleSeconds > 0 ? $"{miracleSeconds:F1}s" : miracleUsed ? "已用" :
-                duty.MiracleReady ? "可用" : "不可用";
+                duty.MiracleSlot.HasValue ? "可用" : "不可用";
             ImGui.Checkbox($"奇迹之材  {status}###czMiracle", ref miracle);
         }
-        if (steadyMaximum > 0 || steadyTurns > 0)
+        if (duty.Steady || steadyMaximum > 0 || steadyTurns > 0)
         {
             ImGui.Checkbox($"宇宙稳手  {duty.Remaining}/{steadyMaximum}  生效 {steadyTurns} 步###czSteady", ref steady);
         }
