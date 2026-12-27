@@ -225,7 +225,7 @@ public sealed unsafe partial class SynthHelper
         if (ImGui.SmallButton("重新求解")) ClearLive();
     }
 
-    private void DrawLive()
+    private CraftZeroAdvice? DrawLive()
     {
         var cfg = Service.Configuration;
         var data = RecipeData!;
@@ -269,21 +269,23 @@ public sealed unsafe partial class SynthHelper
             }
         }
 
-        if (advice?.Action is int id)
+        if (advice is { Action: int id } result)
         {
-            var icon = LiveAction?.GetIcon(data.ClassJob) ??
-                Service.IconManager.GetIconCached(LuminaSheets.ActionSheet.GetRow(LiveDutyId).Icon);
-            if (ImGui.ImageButton(icon.Handle, new(ImGui.GetFrameHeight() * 2), default, System.Numerics.Vector2.One,
-                0, default, System.Numerics.Vector4.One)) ExecuteNextAction();
+            var icon = CraftZeroFrame.ToAction(id)?.GetIcon(data.ClassJob) ??
+                Service.IconManager.GetIconCached(LuminaSheets.ActionSheet.GetRow(CraftZeroFrame.DutyId(id)).Icon);
+            var clicked = ImGui.ImageButton(icon.Handle, new(ImGui.GetFrameHeight() * 2), default, System.Numerics.Vector2.One,
+                0, default, System.Numerics.Vector4.One);
             ImGui.SameLine();
             using var group = ImRaii.Group();
-            ImGui.TextUnformatted($"{CraftZeroDebug.ActionName(id, data.ClassJob)}    {advice.ElapsedMs:F0} ms");
-            ImGui.TextUnformatted(advice.Heads is { } h ? $"预估胜率 {h.PSuccess:P1}    预计剩余 {h.RemSteps:F1} 步" :
-                advice.Meta.DecisionSource);
+            ImGui.TextUnformatted($"{CraftZeroDebug.ActionName(id, data.ClassJob)}    {result.ElapsedMs:F0} ms");
+            ImGui.TextUnformatted(result.Heads is { } h ? $"预估胜率 {h.PSuccess:P1}    预计剩余 {h.RemSteps:F1} 步" :
+                result.Meta.DecisionSource);
+            return clicked ? result : null;
         }
-        else if (error != null)
+        if (error != null)
             ImGui.TextWrapped($"CraftZero  ·  {error}");
         else ImGui.TextColored(ImGuiColors.DalamudGrey3, job != null ? "正在求解下一步…" :
             advice == null ? "等待盘面更新…" : "没有可推荐的动作");
+        return null;
     }
 }

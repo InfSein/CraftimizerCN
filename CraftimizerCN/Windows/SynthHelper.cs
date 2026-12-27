@@ -307,8 +307,11 @@ public sealed unsafe partial class SynthHelper : Window, IDisposable
         DrawBackend();
         if (liveEnabled)
         {
-            DrawLive();
+            var clicked = DrawLive();
             DrawMacroInfo();
+            // Sending /ac can synchronously clear the advice through the action hook.
+            if (clicked != null && ReferenceEquals(clicked, advice))
+                ExecuteNextAction();
             return;
         }
 
