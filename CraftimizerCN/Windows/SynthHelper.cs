@@ -28,7 +28,7 @@ using SimNoRandom = CraftimizerCN.Simulator.SimulatorNoRandom;
 
 namespace CraftimizerCN.Windows;
 
-public sealed unsafe class SynthHelper : Window, IDisposable
+public sealed unsafe partial class SynthHelper : Window, IDisposable
 {
     private const ImGuiWindowFlags WindowFlagsPinned = WindowFlagsFloating
       | ImGuiWindowFlags.NoSavedSettings;
@@ -44,7 +44,8 @@ public sealed unsafe class SynthHelper : Window, IDisposable
     public RecipeData? RecipeData { get; private set; }
     public CharacterStats? CharacterStats { get; private set; }
     public SimulationInput? SimulationInput { get; private set; }
-    public ActionType? NextAction => (ShouldOpen && Macro.Count > 0) ? Macro[0].Action : null;
+    public ActionType? NextAction => !ShouldOpen ? null : liveEnabled ? LiveAction :
+        Macro.Count > 0 ? Macro[0].Action : null;
     public bool ShouldDrawAnts => ShouldOpen && !IsCollapsed;
 
     private int CurrentActionCount { get; set; }
@@ -105,6 +106,7 @@ public sealed unsafe class SynthHelper : Window, IDisposable
         ];
 
         Service.WindowSystem.AddWindow(this);
+        Service.WindowSystem.AddWindow(debug);
     }
 
     private bool IsCollapsed { get; set; }
@@ -127,17 +129,36 @@ public sealed unsafe class SynthHelper : Window, IDisposable
     {
         base.Update();
 
+        var switched = liveEnabled != Service.Configuration.UseCraftZero;
+        liveEnabled = Service.Configuration.UseCraftZero;
         ShouldOpen = CalculateShouldOpen();
+        if (switched || !ShouldCalculate)
+            ClearLive();
+        if (switched)
+        {
+            SolverTask?.Cancel();
+            SolverObject = null;
+            Macro.ClearQueue();
+            Macro.Clear();
+            if (ShouldOpen)
+            {
+                currentState = GetCurrentState();
+                Macro.InitialState = currentState;
+                IsRecalculateQueued = !liveEnabled;
+            }
+        }
+        if (liveEnabled && ShouldCalculate)
+            UpdateLive();
 
         if (ShouldCalculate != WasCalculatable)
         {
             if (WasCalculatable)
                 SolverTask?.Cancel();
-            else if (Macro.Count == 0)
+            else if (!liveEnabled && Macro.Count == 0)
                 RefreshCurrentState();
         }
 
-        if (Macro.Count == 0 && ShouldOpen)
+        if (!liveEnabled && Macro.Count == 0 && ShouldOpen)
         {
             if (ShouldOpen != WasOpen || IsCollapsed != WasCollapsed)
                 RefreshCurrentState();
@@ -213,13 +234,13 @@ public sealed unsafe class SynthHelper : Window, IDisposable
             if (Service.Configuration.CollapseSynthHelper) ShouldCollapse = true;
         }
 
-        if (IsRecalculateQueued)
+        if (!liveEnabled && IsRecalculateQueued)
             OnStateUpdated();
 
-        Macro.FlushQueue();
+        if (!liveEnabled) Macro.FlushQueue();
 
         var isInCraftAction = Service.Condition[ConditionFlag.ExecutingCraftingAction];
-        if (!isInCraftAction && wasInCraftAction)
+        if (!isInCraftAction && wasInCraftAction && !liveEnabled)
             RefreshCurrentState();
         wasInCraftAction = isInCraftAction;
 
@@ -282,6 +303,14 @@ public sealed unsafe class SynthHelper : Window, IDisposable
         }
 
         IsCollapsed = false;
+
+        DrawBackend();
+        if (liveEnabled)
+        {
+            DrawLive();
+            DrawMacroInfo();
+            return;
+        }
 
         DrawMacro();
 
@@ -492,6 +521,8 @@ public sealed unsafe class SynthHelper : Window, IDisposable
     public bool ExecuteNextAction()
     {
         var canExecute = !Service.Condition[ConditionFlag.ExecutingCraftingAction];
+        if (liveEnabled && canExecute && ShouldOpen && LiveDutyId != 0)
+            return ExecuteDuty();
         var action = NextAction;
         if (canExecute && action != null)
         {
@@ -503,7 +534,9 @@ public sealed unsafe class SynthHelper : Window, IDisposable
 
     public void AttemptRetry()
     {
-        if (!SolverRunning)
+        if (liveEnabled)
+            ClearLive();
+        else if (!SolverRunning)
             CalculateBestMacro();
     }
 
@@ -538,7 +571,8 @@ public sealed unsafe class SynthHelper : Window, IDisposable
 
         CurrentActionCount = 0;
         CurrentActionStates = new();
-        CurrentState = GetCurrentState();
+        currentState = GetCurrentState();
+        BeginLive();
     }
 
     private void OnUseAction(ActionType action)
@@ -548,6 +582,16 @@ public sealed unsafe class SynthHelper : Window, IDisposable
             return;
         if (Addon->AtkUnitBase.WindowNode == null)
             return;
+
+        ObserveAction(action);
+        if (liveEnabled)
+        {
+            var actions = CurrentActionStates;
+            actions.MutateState(action.Base());
+            CurrentActionStates = actions;
+            CurrentActionCount++;
+            return;
+        }
 
         (_, CurrentState) = new SimNoRandom().Execute(GetCurrentState(), action);
         CurrentActionCount = CurrentState.ActionCount;
@@ -608,6 +652,7 @@ public sealed unsafe class SynthHelper : Window, IDisposable
 
     private void OnStateUpdated()
     {
+        if (liveEnabled) return;
         if (!ShouldOpen || IsCollapsed)
         {
             IsRecalculateQueued = true;
@@ -674,6 +719,9 @@ public sealed unsafe class SynthHelper : Window, IDisposable
     {
         Service.Plugin.Hooks.OnActionUsed -= OnUseAction;
 
+        SolverTask?.Cancel();
+        live.Dispose();
+        Service.WindowSystem.RemoveWindow(debug);
         Service.WindowSystem.RemoveWindow(this);
 
         AxisFont.Dispose();

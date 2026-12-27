@@ -1071,6 +1071,16 @@ public sealed class Settings : Window, IDisposable
         ImGui.Separator();
         ImGuiHelpers.ScaledDummy(5);
 
+        DrawOption("使用 CraftZero 本地求解", "仅影响制作助手的下一步推荐。启用后会检查签名模型更新，制作数据保留在本机。",
+            Config.UseCraftZero, value => Config.UseCraftZero = value, ref isDirty);
+        if (Config.UseCraftZero)
+        {
+            DrawOption("每步模拟次数", "次数越多，求解通常越慢。", Config.CraftZeroSimulations, 1, 2048,
+                value => Config.CraftZeroSimulations = value, ref isDirty);
+            if (isDirty) Config.Save();
+            return;
+        }
+
         var solverConfig = Config.SynthHelperSolverConfig;
         DrawSolverConfig(ref solverConfig, SolverConfig.SynthHelperDefault, true, out var isSolverDirty);
         if (isSolverDirty)

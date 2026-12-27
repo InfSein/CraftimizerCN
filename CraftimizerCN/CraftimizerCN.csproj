@@ -19,6 +19,14 @@
     <CopyLocalLockFileAssemblies>true</CopyLocalLockFileAssemblies>
   </PropertyGroup>
   <ItemGroup>
+    <None Include="$(CraftZeroNative)" Condition="'$(CraftZeroNative)' != ''" Link="craftzero_inference.dll" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="$(CraftZeroWeights)" Condition="'$(CraftZeroWeights)' != ''" Link="exit44_soup.safetensors" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../CraftZero.md" Link="CraftZero.md" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../LICENSE" Link="Craftimizer-LICENSE.txt" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../Solver/Live/Sdk/MODEL-LICENSE" Link="CraftZero-MODEL-LICENSE.txt" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../Solver/Live/Sdk/LICENSE" Link="CraftZero-LICENSE.txt" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+  <ItemGroup>
     <EmbeddedResource Include="Graphics\icon.png" />
     <EmbeddedResource Include="Graphics\horse_icon.png" />
     <EmbeddedResource Include="Graphics\collectible_badge.png" />

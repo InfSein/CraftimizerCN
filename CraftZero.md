@@ -1,0 +1,37 @@
+# CraftZero 制作助手
+
+在「设置 → 制作助手」或制作助手顶部勾选「CraftZero 本地求解」。首次启用前先安装对应的 x64 动态库。默认仍使用 CraftimizerCN 原有求解器，宏编辑器和配方笔记保持原有逻辑。每次推荐一个动作，点击技能或输入 `/cccraftaction` 执行。求解在后台进行，调整「每步模拟次数」可以改变搜索预算，默认 512 次。
+
+- 游戏中的配方、职业、同步后的配方等级和当前盘面直接由 Lumina 和 Dalamud 提供。无需 HTTP 服务或额外配方数据文件。
+- 制作助手根据任务技能槽显示奇迹之材和宇宙稳手。取消勾选会阻止求解器推荐新使用该技能，已有的增益仍计入计算。实际剩余秒数、次数和持续步数取自游戏。使用任务技能时会重新核对当前槽位。
+- 收藏品目标可选自动、满品质或当前配方提供的具体档位。自动沿用配方既定目标，档位数值按收藏价值显示。每次新制作重置为自动。
+- 点击「调试曲线」打开独立窗口。横轴按观测顺序标出游戏步数，同一步内的零步技能可以产生不同盘面。纵轴显示进展与品质相对各自上限的百分比，以及模型的成功概率估计。球色与两条增益色带表示做决定时的状态。悬停查看，点击锁定，选择「跟随最新」恢复自动跟踪。新制作开始时清空上一份记录。
+- 点击「调试 · 输出头 / Top K」查看当前选中回合的网络输出、搜索值与候选，按概率降序排列。在确定性收尾或其他未返回输出头的回合，胜率曲线留空。胜率是模型估计，不保证实际成功。
+
+## 本地构建
+
+使用 .NET 10、Dalamud API 15 以及 [CraftZero](https://github.com/Loskh/CraftZero) ABI v1（本次使用 `feat/native-inference` 的 `e9d3174`）。在 Windows x64 的仓库根目录执行，按本机实际位置修改路径。
+
+```powershell
+$cz = (Resolve-Path ..\CraftZero-Native).Path
+cargo build --release --locked -p craftzero-inference --manifest-path "$cz\inference\Cargo.toml"
+dotnet build CraftimizerCN/CraftimizerCN.csproj -c Release -p:Platform=x64 `
+  -p:CraftZeroNative="$cz\inference\target\release\craftzero_inference.dll" `
+  -p:CraftZeroWeights="D:\Models\exit44_soup.safetensors"
+```
+
+在 `CraftimizerCN/bin/x64/Release/CraftimizerCN/latest.zip` 中核对 DLL 和权重。解压到单独目录，将里面的 CraftimizerCN.dll 加入 Dalamud 开发插件，避免同时启用原版。普通构建可省略两个属性，再手动放置 DLL 和可选的离线权重。替换 DLL 之后重启游戏。
+
+权重来自 [Loskh/CraftZero](https://huggingface.co/Loskh/CraftZero)，本地推理不上传盘面。启用后匿名检查 Hugging Face 的签名清单，下载失败或校验失败时使用 hf-mirror.com。已验证的权重缓存于 `%LOCALAPPDATA%\CraftZero\models`，每次成功检查后 12 小时内复用。离线时保留现有引擎或随包权重。新模型在下一次制作时切换。未提供任何本地权重时需要首次联网。
+
+## 验证
+
+```powershell
+dotnet test Test/CraftimizerCN.Test.csproj -c Release -p:Platform=x64 --filter FullyQualifiedName~CraftZeroTests
+```
+
+原生测试需另设 `CRAFTZERO_NATIVE_TEST=1`，将原生库放入测试输出目录，并提供本地模型缓存或随包权重。默认跳过该项。游戏内请用普通配方、带多个收藏档位的配方、含任务技能的宇宙配方分别验证。重点检查操作后下一步建议是否更新、零步动作保留、增益到期和切换后端时是否清除旧建议。
+
+## 来源
+
+CraftimizerCN 原有代码的 MIT 许可见仓库 LICENSE。Solver/Live/Sdk 的绑定和更新器改编自 CraftZero e9d3174 的 inference/bindings，针对 .NET 10 使用 UTF-8 JSON ABI 和编译时生成的正则表达式。CraftZero 许可见 CraftZero-LICENSE.txt。随包的 Loskh/CraftZero exit44_soup 权重未经修改，采用 CC BY-NC-SA 4.0，见 CraftZero-MODEL-LICENSE.txt。

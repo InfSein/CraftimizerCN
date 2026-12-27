@@ -191,6 +191,11 @@ public partial class Configuration
     public SolverConfig EditorSolverConfig { get; set; } = SolverConfig.EditorDefault;
     public SolverConfig SynthHelperSolverConfig { get; set; } = SolverConfig.SynthHelperDefault;
 
+    public bool UseCraftZero { get; set; }
+    public bool CraftZeroMiracle { get; set; } = true;
+    public bool CraftZeroSteady { get; set; } = true;
+    public int CraftZeroSimulations { get; set; } = 512;
+
     public bool EnableSynthHelper { get; set; } = true;
     public bool DisableSynthHelperOnMacro { get; set; } = true;
     public bool ShowOptimalMacroStat { get; set; } = true;

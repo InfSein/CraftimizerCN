@@ -2,6 +2,7 @@
 
 基于 [WorkingRobot/Craftimizer](https://github.com/WorkingRobot/Craftimizer) 魔改，针对国服卫月官库的运行环境做出适配、翻译各处的UI文本，并提供以下易用性优化：
 
+* 制作助手可选 [CraftZero 本地求解与回合分析](CraftZero.md)，支持任务技能和收藏品档位。
 * 支持“任务指令2”(宇宙探索等场景)
 * 在宏编辑器中保存和另存新宏时，会自动提供默认名称，不再一定需要你手动敲字
 * 接入CAC标准，可以将CAC工序码导入到宏编辑器／将本地宏以CAC格式进行分享

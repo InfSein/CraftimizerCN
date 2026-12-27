@@ -46,6 +46,14 @@ internal sealed unsafe class SynthesisValues(AddonSynthesis* addon)
     public Condition Condition => (Condition)ConditionValue;
     public bool IsCollectible => IsCollectibleValue != 0;
 
+    // Some event recipes expose their tiers only in the synthesis addon.
+    public int?[]? ReadLiveThresholds()
+    {
+        if (Values.Length < 25 || (TryGetUInt(19) != 1 && TryGetUInt(11) != 1)) return null;
+        int? Checkpoint(int index) => TryGetUInt(index) is > 0 and <= 65535 and var n ? (int)n : null;
+        return [Checkpoint(22), Checkpoint(23), Checkpoint(24)];
+    }
+
     private uint? TryGetUInt(int i)
     {
         if (Addon == null)

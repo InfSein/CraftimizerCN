@@ -40,6 +40,9 @@ public sealed unsafe class Hooks : IDisposable
             var classJob = ClassJobUtils.GetClassJobFromIdx((byte)(Service.Objects.LocalPlayer?.ClassJob.RowId ?? 0));
             if (classJob != null)
             {
+                if (actionType == CSActionType.Action && Service.Plugin.SynthHelperWindow is { } helper &&
+                    helper.ObserveDuty(actionId))
+                    return ret;
                 var simActionType = ActionUtils.GetActionTypeFromId(actionId, classJob.Value, actionType == CSActionType.CraftAction);
                 if (simActionType != null)
                 {
@@ -83,6 +86,8 @@ public sealed unsafe class Hooks : IDisposable
             if (classJob == null)
                 return ret;
 
+            if (actionType == CSActionType.Action && window.LiveDutyId != 0 && actionId == window.LiveDutyId)
+                return 1;
             var simActionType = ActionUtils.GetActionTypeFromId(actionId, classJob.Value, actionType == CSActionType.CraftAction);
             if (simActionType == null)
                 return ret;
