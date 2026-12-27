@@ -4,7 +4,7 @@ using System.Text.Json;
 namespace CraftimizerCN.Test.Solver;
 
 [TestClass]
-public sealed class CraftZeroTests
+public sealed partial class CraftZeroTests
 {
     private static CraftZeroFrame Board()
     {

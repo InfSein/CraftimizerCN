@@ -3,15 +3,25 @@ using CraftZero;
 namespace CraftimizerCN.Solver.Live;
 
 // The UI owns the newest task. Only the serial worker touches native resources.
-public sealed class CraftZeroSolver(string? pluginDirectory = null) : IDisposable
+public sealed class CraftZeroSolver : IDisposable
 {
     private Task tail = Task.CompletedTask;
     private CancellationTokenSource? pending;
     private Inference? engine;
     private string? currentCraft;
-    private string? loaded;
-    private Task? update;
+    private readonly string directory;
+    private volatile ModelFile? loaded;
+    public CraftZeroModels Models { get; }
+    public string? LoadedModel => loaded?.Label;
     private bool disposed;
+
+    public CraftZeroSolver(string? pluginDirectory = null) : this(pluginDirectory, null) { }
+
+    internal CraftZeroSolver(string? pluginDirectory, ModelUpdates? updates)
+    {
+        directory = pluginDirectory ?? Path.GetDirectoryName(typeof(CraftZeroSolver).Assembly.Location)!;
+        Models = new(updates ?? new ModelUpdates(Path.Combine(directory, "exit44_soup.safetensors")));
+    }
 
     public Task<CraftZeroAdvice> Solve(CraftZeroFrame frame)
     {
@@ -40,38 +50,28 @@ public sealed class CraftZeroSolver(string? pluginDirectory = null) : IDisposabl
 
     private async Task Prepare()
     {
-        var dir = pluginDirectory ?? Path.GetDirectoryName(typeof(CraftZeroSolver).Assembly.Location)!;
-        if (OperatingSystem.IsWindows() && !File.Exists(Path.Combine(dir, "craftzero_inference.dll")))
+        if (OperatingSystem.IsWindows() && !File.Exists(Path.Combine(directory, "craftzero_inference.dll")))
             throw new FileNotFoundException("请将 craftzero_inference.dll 放入插件目录并重新加载插件。");
-        var bundled = Path.Combine(dir, "exit44_soup.safetensors");
-        var models = new ModelUpdates(bundled);
-        var path = models.LocalPath();
-        if (!File.Exists(path) && engine == null)
-            path = await models.UpdateAsync().ConfigureAwait(false);
-        if (loaded != path && File.Exists(path))
+        var model = await Models.ForCraftAsync(loaded).ConfigureAwait(false);
+        if (loaded?.Path == model.Path)
         {
-            Inference next;
-            var cache = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                "CraftZero", "cache", "solver");
-            try { next = new(dir, path, cache); }
-            catch (InvalidOperationException) when (engine != null) { return; }
-            catch (InvalidOperationException) when (path != bundled && File.Exists(bundled))
-            {
-                path = bundled;
-                next = new(dir, path, cache);
-            }
-            engine?.Dispose();
-            engine = next;
-            loaded = path;
+            loaded = model;
+            return;
         }
-        if (update == null || update.IsCompleted)
-            update = CheckUpdate(models);
-    }
 
-    private static async Task CheckUpdate(ModelUpdates models)
-    {
-        try { await models.UpdateAsync().ConfigureAwait(false); }
-        catch (Exception) { } // Keep playing offline with the last verified weights.
+        var cache = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "CraftZero", "cache", "solver");
+        Inference next;
+        try { next = new(directory, model.Path, cache); }
+        catch (InvalidOperationException) when (engine != null) { return; }
+        catch (InvalidOperationException) when (!model.Bundled && File.Exists(Models.BundledPath))
+        {
+            model = new(Models.BundledPath, Path.GetFileName(Models.BundledPath), null, true);
+            next = new(directory, model.Path, cache);
+        }
+        engine?.Dispose();
+        engine = next;
+        loaded = model;
     }
 
     public void Cancel()
@@ -86,6 +86,7 @@ public sealed class CraftZeroSolver(string? pluginDirectory = null) : IDisposabl
         if (disposed) return;
         disposed = true;
         Cancel();
+        Models.Dispose();
         _ = tail.ContinueWith(_ => engine?.Dispose(), TaskScheduler.Default);
     }
 }

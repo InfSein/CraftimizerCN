@@ -12,6 +12,13 @@ using System.Threading.Tasks;
 
 namespace CraftZero;
 
+internal sealed record ModelFile(string Path, string Name, int? Version, bool Bundled)
+{
+    public string Label => Version is int version ? $"{Name} · v{version}" : Name;
+}
+
+internal enum ModelOperation { Inspect, Check, Download, Automatic }
+
 /// Anonymous, signed model downloads for the local CraftZero engine.
 /// Run outside the UI thread. Only open a new Inference between crafts.
 internal sealed partial class ModelUpdates
@@ -125,11 +132,16 @@ internal sealed partial class ModelUpdates
         return null;
     }
 
-    /// Never requires network access. The plugin-supplied file is the offline baseline.
-    public string LocalPath()
+    public string DirectoryPath => directory;
+    public string BundledPath => bundled;
+
+    // Called only on a worker. Verifying a cached model reads the entire file.
+    public ModelFile? LocalModel()
     {
         var cached = CachedRelease();
-        return cached == null ? bundled : FindVerified(cached) ?? bundled;
+        if (cached != null && FindVerified(cached) is { } path)
+            return new(path, cached.filename, cached.version, path == bundled);
+        return File.Exists(bundled) ? new(bundled, Path.GetFileName(bundled), null, true) : null;
     }
 
     // Each file is replaced on its own volume. Publish manifest last so a failed
@@ -146,58 +158,98 @@ internal sealed partial class ModelUpdates
         finally { File.Delete(temp); }
     }
 
-    private async Task<(T Value, byte[] Bytes)> Download<T>(string file, Func<byte[], T> verify)
+    private async Task<(T Value, byte[] Bytes)> Download<T>(string file, int? size,
+        Func<byte[], T> verify, Action<string, float?> report, CancellationToken token)
     {
         Exception? failure = null;
         foreach (var source in Sources)
         {
+            token.ThrowIfCancellationRequested();
+            var host = new Uri(source).Host;
             try
             {
-                using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(file == "manifest.json" ? 8 : 45));
-                using var response = await http.GetAsync(source + file, timeout.Token).ConfigureAwait(false);
+                report(size == null ? $"正在检查更新 · {host}" : $"正在下载模型 · {host}", null);
+                using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
+                timeout.CancelAfter(TimeSpan.FromSeconds(size == null ? 8 : 45));
+                using var response = await http.GetAsync(source + file, HttpCompletionOption.ResponseHeadersRead,
+                    timeout.Token).ConfigureAwait(false);
                 response.EnsureSuccessStatusCode();
-                var bytes = await response.Content.ReadAsByteArrayAsync().ConfigureAwait(false);
+                if (response.Content.Headers.ContentLength > (size ?? 8192))
+                    throw new InvalidDataException("文件超过预期大小");
+                using var input = await response.Content.ReadAsStreamAsync(timeout.Token).ConfigureAwait(false);
+                byte[] bytes;
+                if (size is int length)
+                {
+                    bytes = new byte[length];
+                    var offset = 0;
+                    while (offset < length)
+                    {
+                        var count = Math.Min(128 * 1024, length - offset);
+                        await input.ReadExactlyAsync(bytes.AsMemory(offset, count), timeout.Token).ConfigureAwait(false);
+                        offset += count;
+                        report($"正在下载模型 · {host}", (float)offset / length);
+                    }
+                    if (await input.ReadAsync(new byte[1], timeout.Token).ConfigureAwait(false) != 0)
+                        throw new InvalidDataException("模型大小与清单不一致");
+                }
+                else
+                {
+                    var buffer = new byte[8193];
+                    var count = await input.ReadAtLeastAsync(buffer, buffer.Length, false, timeout.Token).ConfigureAwait(false);
+                    bytes = buffer[..count];
+                }
                 return (verify(bytes), bytes);
             }
-            catch (Exception e) when (e is HttpRequestException || e is OperationCanceledException ||
-                e is IOException || e is InvalidDataException || e is SerializationException ||
-                e is FormatException || e is CryptographicException || e is ArgumentException)
+            catch (Exception e) when (!token.IsCancellationRequested &&
+                e is HttpRequestException or OperationCanceledException or IOException or InvalidDataException
+                    or SerializationException or FormatException or CryptographicException or ArgumentException)
             {
                 failure = e;
             }
         }
-        throw new IOException("Both CraftZero download sources failed for " + file, failure);
+        throw new IOException($"主站和镜像均失败，无法获取 {file}。", failure);
     }
 
-    /// Checks at most twice daily after success. Throws on failure, retaining the old cache.
-    public async Task<string> UpdateAsync(bool force = false)
+    // Checking only reads the signed manifest. Manual downloads bypass the automatic 12h cache.
+    public async Task<string> RunAsync(ModelOperation operation, Action<string, float?> report, CancellationToken token)
     {
+        var previous = CachedRelease();
+        if (operation == ModelOperation.Automatic && previous != null &&
+            File.GetLastWriteTimeUtc(manifestPath) > DateTime.UtcNow.AddHours(-12) && FindVerified(previous) != null)
+            return "本地模型已验证，12 小时内已检查更新。";
+
+        var (release, manifest) = await Download("manifest.json", null, Release.Verify, report, token).ConfigureAwait(false);
+        var label = $"{release.filename} · v{release.version} · {release.size / 1048576f:F1} MiB";
+        if (operation == ModelOperation.Check)
+        {
+            CheckVersion(previous, release);
+            return FindVerified(release) == null ? $"可下载 {label}" : $"已是最新版本 · {label}";
+        }
+
         Directory.CreateDirectory(directory);
         using var updateLock = new FileStream(Path.Combine(directory, "update.lock"),
             FileMode.OpenOrCreate, FileAccess.Write, FileShare.None);
-        var previous = CachedRelease();
-        var local = previous == null ? null : FindVerified(previous);
-        if (!force && local != null && File.GetLastWriteTimeUtc(manifestPath) > DateTime.UtcNow.AddHours(-12))
-            return local;
-
-        var (release, manifest) = await Download("manifest.json", Release.Verify).ConfigureAwait(false);
-        if (previous != null && (release.version < previous.version ||
-            (release.version == previous.version && release.sha256 != previous.sha256)))
-            throw new InvalidDataException("Rejected stale or conflicting CraftZero release.");
-
-        var path = FindVerified(release);
-        if (path == null)
+        // Another process may have installed a newer version during the request.
+        CheckVersion(CachedRelease(), release);
+        if (operation == ModelOperation.Download || FindVerified(release) == null)
         {
-            var download = await Download(release.filename, bytes =>
+            var download = await Download(release.filename, release.size, bytes =>
             {
                 using var stream = new MemoryStream(bytes);
-                if (!release.Matches(stream)) throw new InvalidDataException("Incorrect weight hash or size.");
+                if (!release.Matches(stream)) throw new InvalidDataException("模型校验失败");
                 return true;
-            }).ConfigureAwait(false);
-            path = WeightPath(release);
-            Publish(path, download.Bytes);
+            }, report, token).ConfigureAwait(false);
+            token.ThrowIfCancellationRequested();
+            Publish(WeightPath(release), download.Bytes);
         }
         Publish(manifestPath, manifest);
-        return path;
+        return $"模型已就绪 · {label}";
+    }
+
+    private static void CheckVersion(Release? previous, Release release)
+    {
+        if (previous != null && (release.version < previous.version ||
+            (release.version == previous.version && release.sha256 != previous.sha256)))
+            throw new InvalidDataException("签名清单版本回退或同版本权重冲突。");
     }
 }

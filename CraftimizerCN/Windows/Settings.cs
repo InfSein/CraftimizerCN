@@ -11,6 +11,8 @@ using FFXIVClientStructs.FFXIV.Client.UI;
 using Dalamud.Bindings.ImGui;
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
+using System.IO;
 using System.Linq;
 using System.Numerics;
 using System.Text;
@@ -508,6 +510,54 @@ public sealed class Settings : Window, IDisposable
             Config.Save();
     }
 
+    private static string? modelFolderError;
+
+    private static void DrawCraftZeroModels()
+    {
+        var solver = Service.Plugin.SynthHelperWindow.LiveSolver;
+        var models = solver.Models;
+        _ = models.InspectAsync();
+        var status = models.Status;
+
+        ImGui.Spacing();
+        ImGui.Separator();
+        ImGui.Spacing();
+        var source = status.Bundled ? "随包" : "缓存";
+        ImGui.TextUnformatted(status.Local == null ? "本地模型 · 暂无" : $"本地模型 · {status.Local}（{source}）");
+        if (solver.LoadedModel is { } active && active != status.Local)
+            ImGui.TextWrapped($"当前引擎 · {active}。将在下次制作时尝试加载新模型。");
+
+        using (ImRaii.Disabled(status.Busy))
+        {
+            if (ImGui.Button("检查模型更新")) _ = models.CheckAsync();
+            if (ImGui.IsItemHovered()) ImGuiUtils.TooltipWrapped("仅检查签名清单，不下载权重。");
+            ImGui.SameLine();
+            if (ImGui.Button(status.Local == null ? "下载模型" : "下载最新模型"))
+                _ = models.DownloadAsync();
+            if (ImGui.IsItemHovered()) ImGuiUtils.TooltipWrapped("重新获取最新权重，校验通过后保存到本机。当前制作不切换模型。");
+        }
+        ImGui.SameLine();
+        if (ImGui.Button("打开模型目录"))
+        {
+            try
+            {
+                Directory.CreateDirectory(models.DirectoryPath);
+                Process.Start(new ProcessStartInfo(models.DirectoryPath) { UseShellExecute = true })?.Dispose();
+                modelFolderError = null;
+            }
+            catch (Exception ex) { modelFolderError = ex.Message; }
+        }
+        if (ImGui.IsItemHovered()) ImGuiUtils.TooltipWrapped(models.DirectoryPath);
+
+        if (status.Progress is float progress)
+            ImGui.ProgressBar(progress, new Vector2(-1, 0), $"{progress:P0}");
+        if (status.Failed)
+            ImGui.TextColored(ImGuiColors.DalamudOrange, status.Local == null ? "未能获取模型，请重试。" : "模型更新失败，已有模型仍可使用。");
+        if (status.Message.Length > 0) ImGui.TextWrapped(status.Message);
+        if (modelFolderError != null) ImGui.TextWrapped(modelFolderError);
+        ImGui.TextDisabled("Hugging Face · 主站不可用时自动切换到 hf-mirror.com");
+    }
+
     private static void DrawSolverConfig(ref SolverConfig configRef, SolverConfig defaultConfig, bool isSynthHelper, out bool isDirty)
     {
         isDirty = false;
@@ -540,6 +590,7 @@ public sealed class Settings : Window, IDisposable
             {
                 DrawOption("每步模拟次数", "次数越多，求解通常越慢。", Config.CraftZeroSimulations, 1, 2048,
                     value => Config.CraftZeroSimulations = value, ref isDirty);
+                DrawCraftZeroModels();
                 configRef = config;
                 return;
             }

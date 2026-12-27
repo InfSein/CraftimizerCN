@@ -21,6 +21,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <EmbeddedResource Include="Solver/Fixtures/CraftZero-v44.json" LogicalName="CraftZero-v44.json" />
     <ProjectReference Include="..\Simulator\CraftimizerCN.Simulator.csproj" />
     <ProjectReference Include="..\Solver\CraftimizerCN.Solver.csproj" />
   </ItemGroup>

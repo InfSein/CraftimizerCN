@@ -19,6 +19,7 @@ namespace CraftimizerCN.Windows;
 public sealed unsafe partial class SynthHelper
 {
     private readonly CraftZeroSolver live = new(Service.PluginInterface.AssemblyLocation.DirectoryName);
+    internal CraftZeroSolver LiveSolver => live;
     private readonly CraftZeroDebug debug = new();
     private bool liveEnabled;
     private string craftId = "";
