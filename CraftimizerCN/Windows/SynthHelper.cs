@@ -529,6 +529,16 @@ public sealed unsafe partial class SynthHelper : Window, IDisposable
         var action = NextAction;
         if (canExecute && action != null)
         {
+            // /ac accepts the base hotbar action. Never spend a step on Hasty Touch if the proc expired.
+            if (action == ActionType.DaringTouch)
+            {
+                if (Service.Objects.LocalPlayer?.StatusList.Any(s => s.StatusId == EffectType.Expedience.StatusId()) != true)
+                {
+                    if (liveEnabled) ClearLive();
+                    return false;
+                }
+                action = ActionType.HastyTouch;
+            }
             Chat.SendMessage($"/ac \"{action.Value.GetName(RecipeData!.ClassJob)}\"");
             return true;
         }
@@ -586,6 +596,9 @@ public sealed unsafe partial class SynthHelper : Window, IDisposable
         if (Addon->AtkUnitBase.WindowNode == null)
             return;
 
+        // The hook may report the base action ID even when the game upgraded it.
+        if (action == ActionType.HastyTouch && currentState.ActiveEffects.Expedience > 0)
+            action = ActionType.DaringTouch;
         ObserveAction(action);
         if (liveEnabled)
         {
@@ -645,7 +658,7 @@ public sealed unsafe partial class SynthHelper : Window, IDisposable
                 WasteNot2 = GetEffectStack((ushort)EffectType.WasteNot2.StatusId()),
                 MuscleMemory = GetEffectStack((ushort)EffectType.MuscleMemory.StatusId()),
                 Manipulation = GetEffectStack((ushort)EffectType.Manipulation.StatusId()),
-                Expedience = GetEffectStack((ushort)EffectType.Expedience.StatusId()),
+                Expedience = HasEffect((ushort)EffectType.Expedience.StatusId()) ? (byte)1 : (byte)0,
                 TrainedPerfection = HasEffect((ushort)EffectType.TrainedPerfection.StatusId()),
                 HeartAndSoul = HasEffect((ushort)EffectType.HeartAndSoul.StatusId()),
             },
